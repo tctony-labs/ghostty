@@ -102,3 +102,25 @@ test "OSC 7501: ignore invalid or unrelated program status" {
         try std.testing.expect(parser.end('\\') == null);
     }
 }
+
+test "OSC 7501: Antigravity program status" {
+    const cases = .{
+        .{ "state=working:app=antigravity", ProgramStatus.State.working },
+        .{ "state=blocked:kind=auth:app=antigravity", ProgramStatus.State.blocked },
+        .{ "state=done:app=antigravity", ProgramStatus.State.done },
+        .{ "state=clear:app=antigravity", ProgramStatus.State.clear },
+    };
+    inline for (cases) |case| {
+        var parser: osc.Parser = .init(null);
+        defer parser.deinit();
+        for ("7501;") |byte| parser.next(byte);
+        for (case[0]) |byte| parser.next(byte);
+
+        const command = parser.end('\x07');
+        try std.testing.expect(command != null);
+        const report = command.?.program_status;
+        try std.testing.expectEqualStrings("antigravity", @tagName(report.app));
+        try std.testing.expectEqual(case[1], report.state);
+        try std.testing.expectEqualStrings(case[0], report.payload);
+    }
+}
