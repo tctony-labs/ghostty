@@ -28,6 +28,8 @@ pub fn parse(parser: *osc.Parser, _: ?u8) ?*osc.Command {
                 .codex
             else if (std.mem.eql(u8, value, "claude-code"))
                 .claude_code
+            else if (std.mem.eql(u8, value, "antigravity"))
+                .antigravity
             else
                 return null;
         }

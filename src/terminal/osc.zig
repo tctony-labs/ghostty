@@ -205,6 +205,7 @@ pub const Command = union(Key) {
             unspecified,
             codex,
             claude_code,
+            antigravity,
         };
 
         pub const State = enum(c_int) {
