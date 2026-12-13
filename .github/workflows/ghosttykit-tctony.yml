@@ -1,4 +1,4 @@
-name: Publish tctony GhosttyKit
+name: Publish tctony GhosttyKit and CLI
 
 on:
   push:
@@ -54,6 +54,7 @@ jobs:
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+          echo "CLI=ghostty-cli-$KEY-macos-arm64" >> "$GITHUB_ENV"
           # A published version is never overwritten. Drafts can be retried.
           if gh release view "$TAG" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/is-draft"; then
             if [[ "$(cat "$RUNNER_TEMP/is-draft")" == false ]]; then
@@ -95,6 +96,17 @@ jobs:
           zig build -Dcrash-report-subdir=cmux/crash -Demit-xcframework=true \
             -Dxcframework-target=native -Doptimize=ReleaseFast
 
+      - name: Build and smoke-test Ghostty CLI
+        if: steps.release.outputs.exists != 'true'
+        run: |
+          set -euo pipefail
+          zig build cli-helper -Dapp-runtime=none -Dcrash-report-subdir=cmux/crash \
+            -Demit-macos-app=false -Demit-xcframework=false -Doptimize=ReleaseFast \
+            --prefix "$RUNNER_TEMP/cli"
+          install -m 755 "$RUNNER_TEMP/cli/bin/ghostty" "$RUNNER_TEMP/$CLI"
+          test "$(lipo -archs "$RUNNER_TEMP/$CLI")" = arm64
+          "$RUNNER_TEMP/$CLI" +version
+
       - name: Package and publish
         if: steps.release.outputs.exists != 'true'
         run: |
@@ -103,16 +115,19 @@ jobs:
           COPYFILE_DISABLE=1 tar czf "$RUNNER_TEMP/$ARCHIVE" GhosttyKit.xcframework
           cd "$RUNNER_TEMP"
           shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+          shasum -a 256 "$CLI" > "$CLI.sha256"
           {
             printf 'Source: %s\n' "$SOURCE_SHA"
             printf 'Zig: %s\n' "$(zig version)"
             xcodebuild -version
-            printf '\nChecksum manifest entry:\n%s %s\n' \
-              "$SOURCE_SHA" "$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+            printf '\nChecksum manifest entry (source, GhosttyKit, CLI):\n%s %s %s\n' \
+              "$SOURCE_SHA" "$(awk '{print $1}' "$ARCHIVE.sha256")" \
+              "$(awk '{print $1}' "$CLI.sha256")"
           } > build-info.txt
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$SOURCE_SHA" --draft \
               --title "GhosttyKit $SOURCE_SHA" --notes-file build-info.txt
           fi
-          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" build-info.txt --clobber
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" \
+            "$CLI" "$CLI.sha256" build-info.txt --clobber
           gh release edit "$TAG" --draft=false --latest=false
